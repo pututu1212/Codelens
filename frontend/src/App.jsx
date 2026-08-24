@@ -24,7 +24,7 @@ int binarySearch(vector<int>& a, int target) {
     return -1;
 }`;
 
-const BACKEND_URL = "http://127.0.0.1:8000";
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://127.0.0.1:8000";
 
 function App() {
     const [code, setCode] = useState(starterCode);

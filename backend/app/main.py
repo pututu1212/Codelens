@@ -6,7 +6,6 @@ from app.analyzers.bug_detector import detect_bugs
 from app.analyzers.complexity import estimate_complexity
 from app.analyzers.counterexample import generate_counterexamples
 
-
 app = FastAPI(
     title="CodeLens API",
     description="C++ code analysis and debugging API",
@@ -15,11 +14,8 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
-    allow_credentials=True,
+    allow_origins=["*"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -47,10 +43,7 @@ def health():
 def analyze_code(request: CodeRequest):
     bugs = detect_bugs(request.code)
     complexity = estimate_complexity(request.code)
-    counterexamples = generate_counterexamples(
-        request.code,
-        bugs,
-    )
+    counterexamples = generate_counterexamples(request.code, bugs)
 
     return {
         "issues": bugs,
