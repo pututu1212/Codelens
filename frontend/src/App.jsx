@@ -24,7 +24,14 @@ int binarySearch(vector<int>& a, int target) {
     return -1;
 }`;
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://127.0.0.1:8000";
+const LOCAL_BACKEND_URL = "http://127.0.0.1:8000";
+
+const DEPLOYED_BACKEND_URL =
+    "https://codelens-api-1s4q.onrender.com";
+
+const BACKEND_URL =
+    import.meta.env.VITE_BACKEND_URL ||
+    (import.meta.env.DEV ? LOCAL_BACKEND_URL : DEPLOYED_BACKEND_URL);
 
 function App() {
     const [code, setCode] = useState(starterCode);
