@@ -14,8 +14,9 @@ def generate_counterexamples(
                 "target": "5",
                 "expected": "Access index 0",
                 "risk": (
-                    "Using index 1 would be outside the valid range "
-                    "because the vector contains only one element."
+                    "The vector contains one element, so its only valid "
+                    "index is 0. Using a.size() as the index produces 1, "
+                    "which is outside the valid range."
                 ),
             })
 
@@ -26,8 +27,9 @@ def generate_counterexamples(
                 "target": "5",
                 "expected": "Return index 0",
                 "risk": (
-                    "An inclusive right boundary initialized with size() "
-                    "can point one position beyond the final valid element."
+                    "If the right boundary is inclusive, initializing it "
+                    "with size() places it one position beyond the final "
+                    "valid index. The last valid index is size() - 1."
                 ),
             })
 
@@ -38,7 +40,44 @@ def generate_counterexamples(
                 "target": "pointer->value",
                 "expected": "Handle the null pointer safely",
                 "risk": (
-                    "Dereferencing nullptr can cause a runtime crash."
+                    "Dereferencing a null pointer can cause a runtime crash."
+                ),
+            })
+
+        elif issue_type == "division_by_zero":
+            examples.append({
+                "issue": issue_type,
+                "input": "0",
+                "target": "value / 0",
+                "expected": "Handle zero before division",
+                "risk": (
+                    "Division or modulo by zero is invalid and can cause "
+                    "undefined behavior or a runtime error."
+                ),
+            })
+
+        elif issue_type == "assignment_in_condition":
+            examples.append({
+                "issue": issue_type,
+                "input": "x = 5",
+                "target": "if (x = 5)",
+                "expected": "Use == for comparison",
+                "risk": (
+                    "The assignment changes the value of x instead of "
+                    "comparing it, which may make the condition behave "
+                    "unexpectedly."
+                ),
+            })
+
+        elif issue_type == "off_by_one_loop":
+            examples.append({
+                "issue": issue_type,
+                "input": "[5, 10, 15]",
+                "target": "i <= a.size()",
+                "expected": "Use i < a.size()",
+                "risk": (
+                    "For a vector of size 3, valid indices are 0, 1, and 2. "
+                    "Using <= allows i to become 3, which is out of bounds."
                 ),
             })
 
@@ -49,8 +88,8 @@ def generate_counterexamples(
                 "target": "Loop condition remains true",
                 "expected": "Loop eventually terminates",
                 "risk": (
-                    "If the loop control variable never changes, "
-                    "the program may never exit the loop."
+                    "If a variable used in the loop condition is never "
+                    "updated, the condition may remain true indefinitely."
                 ),
             })
 

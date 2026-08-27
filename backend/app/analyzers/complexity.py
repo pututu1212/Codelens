@@ -2,8 +2,18 @@ import re
 
 
 def estimate_complexity(code: str) -> dict:
-    loop_count = len(re.findall(r"\b(for|while)\s*\(", code))
+    """
+    Estimate time and space complexity using lightweight heuristics.
 
+    This is intentionally not a full C++ parser. It detects common
+    patterns such as:
+    - single loops
+    - nested loops
+    - binary search
+    - recursion
+    """
+
+    loop_count = count_loops(code)
     nested_loops = detect_nested_loops(code)
     binary_search = detect_binary_search(code)
     recursion = detect_recursion(code)
@@ -15,42 +25,44 @@ def estimate_complexity(code: str) -> dict:
     if binary_search:
         time_complexity = "O(log n)"
         explanation = (
-            "The code repeatedly divides the search range, "
-            "which is characteristic of binary search."
+            "The code appears to use binary-search style logic, "
+            "repeatedly reducing the search range."
         )
 
     elif nested_loops:
         time_complexity = "O(n²)"
         explanation = (
-            "Nested loops suggest that the input may be processed "
-            "quadratically."
+            "Nested loops were detected. If both loops depend on "
+            "the input size, the time complexity is approximately quadratic."
         )
 
     elif recursion and loop_count:
         time_complexity = "O(n log n) or higher"
         explanation = (
-            "Recursion combined with iteration may produce "
-            "logarithmic, linearithmic, or higher complexity "
-            "depending on the recurrence."
+            "The code contains both recursion and iteration. "
+            "The exact complexity depends on the recursive recurrence "
+            "and how the loops interact with it."
         )
 
     elif recursion:
         time_complexity = "O(n) or O(log n)"
         explanation = (
-            "Recursive complexity depends on the recurrence "
-            "and number of recursive calls."
+            "Recursive calls were detected. The exact time complexity "
+            "depends on the number of recursive calls and the recurrence."
         )
 
     elif loop_count:
         time_complexity = "O(n)"
         explanation = (
-            "A loop over the input suggests linear time complexity."
+            "A loop was detected. Assuming the loop processes input-sized "
+            "data, the time complexity is approximately linear."
         )
 
     else:
         time_complexity = "O(1)"
         explanation = (
-            "No input-dependent loops or recursion were detected."
+            "No input-dependent loops, recursion, or binary-search patterns "
+            "were detected."
         )
 
     # ---------------------------------------------------------
@@ -60,7 +72,18 @@ def estimate_complexity(code: str) -> dict:
     if recursion:
         space_complexity = "O(n) or O(log n)"
     else:
-        space_complexity = "O(1)"
+        # Detect dynamically-sized containers.
+        dynamic_memory = bool(
+            re.search(
+                r"\b(vector|list|deque|set|map|unordered_map|unordered_set)\s*<",
+                code,
+            )
+        )
+
+        if dynamic_memory:
+            space_complexity = "O(n)"
+        else:
+            space_complexity = "O(1)"
 
     return {
         "time": time_complexity,
@@ -69,9 +92,35 @@ def estimate_complexity(code: str) -> dict:
     }
 
 
+# =============================================================
+# Loop detection
+# =============================================================
+
+def count_loops(code: str) -> int:
+    """
+    Count for/while loops.
+    """
+
+    return len(
+        re.findall(
+            r"\b(for|while)\s*\(",
+            code,
+        )
+    )
+
+
 def detect_nested_loops(code: str) -> bool:
     """
     Heuristically detect whether one loop exists inside another loop.
+
+    Example:
+
+        for (...) {
+            for (...) {
+            }
+        }
+
+    returns True.
     """
 
     lines = code.splitlines()
@@ -82,16 +131,20 @@ def detect_nested_loops(code: str) -> bool:
     for line in lines:
         stripped = line.strip()
 
-        # Check for a loop before updating the brace depth.
+        # Detect the loop before updating brace depth.
         if re.search(r"\b(for|while)\s*\(", stripped):
             loop_depths.append(brace_depth)
 
-        # Track opening and closing braces.
+        # Track braces.
         brace_depth += stripped.count("{")
         brace_depth -= stripped.count("}")
 
-    # A later loop at a deeper brace level is likely
-    # nested inside an earlier loop.
+        # Prevent malformed code from producing negative depth.
+        if brace_depth < 0:
+            brace_depth = 0
+
+    # If a later loop occurs at a deeper brace level,
+    # it is likely nested inside an earlier loop.
     for i in range(len(loop_depths)):
         for j in range(i + 1, len(loop_depths)):
             if loop_depths[j] > loop_depths[i]:
@@ -100,6 +153,10 @@ def detect_nested_loops(code: str) -> bool:
     return False
 
 
+# =============================================================
+# Binary search detection
+# =============================================================
+
 def detect_binary_search(code: str) -> bool:
     """
     Heuristically detect binary-search style code.
@@ -107,12 +164,17 @@ def detect_binary_search(code: str) -> bool:
     Looks for:
     - left/right boundaries
     - midpoint calculation
-    - narrowing one side of the search range
+    - narrowing the search range
     """
+
+    # Examples:
+    #
+    # int mid = (left + right) / 2;
+    # int mid = left + (right - left) / 2;
 
     has_mid = bool(
         re.search(
-            r"\bmid\s*=\s*\([^;]*\+\s*[^;]*\)\s*/\s*2",
+            r"\bmid\s*=\s*[^;]*\/\s*2\s*;",
             code,
         )
     )
@@ -121,6 +183,13 @@ def detect_binary_search(code: str) -> bool:
         bool(re.search(r"\bleft\b", code))
         and bool(re.search(r"\bright\b", code))
     )
+
+    # Examples:
+    #
+    # left = mid + 1;
+    # right = mid - 1;
+    # left = mid + 1
+    # right = mid - 1
 
     narrows_range = bool(
         re.search(
@@ -137,26 +206,62 @@ def detect_binary_search(code: str) -> bool:
     return has_mid and has_left_right and narrows_range
 
 
+# =============================================================
+# Recursion detection
+# =============================================================
+
 def detect_recursion(code: str) -> bool:
     """
     Detect whether a function appears to call itself.
+
+    Supports common C++ return types such as:
+
+        int factorial(...)
+        long factorial(...)
+        bool search(...)
+        void solve(...)
+        double calculate(...)
+        string process(...)
     """
 
-    match = re.search(
-        r"\b(?:int|void|bool|double|string|float|long)\s+"
-        r"(\w+)\s*\([^)]*\)\s*\{",
-        code,
+    function_pattern = re.compile(
+        r"""
+        \b
+        (?:
+            int
+            |void
+            |bool
+            |double
+            |float
+            |long
+            |short
+            |char
+            |string
+            |size_t
+        )
+        \s+
+        ([A-Za-z_]\w*)
+        \s*
+        \(
+        """,
+        re.VERBOSE,
     )
 
-    if not match:
-        return False
+    functions = function_pattern.finditer(code)
 
-    function_name = match.group(1)
-    body = code[match.end():]
+    for match in functions:
+        function_name = match.group(1)
 
-    return bool(
-        re.search(
+        # Everything after the function declaration.
+        body = code[match.end():]
+
+        # Look for a call to the same function.
+        recursive_call = re.search(
             rf"\b{re.escape(function_name)}\s*\(",
             body,
         )
-    )
+
+        if recursive_call:
+            return True
+
+    return False
