@@ -10,6 +10,11 @@ def detect_bugs(code: str) -> list[dict]:
     # int y = 0;
     zero_variables = set()
 
+    # Function parameters that may be zero.
+    # Example:
+    # int average(int sum, int count)
+    parameter_variables = set()
+
     # Fixed-size arrays.
     # Example:
     # int arr[5];
@@ -17,14 +22,16 @@ def detect_bugs(code: str) -> list[dict]:
     static_arrays = {}
 
     # ---------------------------------------------------------
-    # First pass: collect simple declarations
+    # First pass: collect simple declarations and parameters
     # ---------------------------------------------------------
     for line in lines:
+        stripped = line.strip()
+
         # Detect variables initialized to zero.
         declaration_match = re.search(
             r"\b(?:int|long|long long|float|double|size_t)\s+"
             r"(\w+)\s*=\s*0(?:\.0)?\s*;",
-            line,
+            stripped,
         )
 
         if declaration_match:
@@ -39,13 +46,38 @@ def detect_bugs(code: str) -> list[dict]:
         array_match = re.search(
             r"\b(?:int|long|long long|float|double|char|bool|size_t)\s+"
             r"(\w+)\s*\[\s*(\d+)\s*\]",
-            line,
+            stripped,
         )
 
         if array_match:
             array_name = array_match.group(1)
             array_size = int(array_match.group(2))
             static_arrays[array_name] = array_size
+
+        # Detect function parameters.
+        #
+        # Example:
+        # int average(int sum, int count)
+        function_match = re.search(
+            r"\b(?:int|long|long long|float|double|size_t)\s+"
+            r"\w+\s*\(([^)]*)\)",
+            stripped,
+        )
+
+        if function_match:
+            parameters = function_match.group(1)
+
+            for parameter in parameters.split(","):
+                parameter_match = re.search(
+                    r"\b(?:int|long|long long|float|double|size_t)\s+"
+                    r"(\w+)",
+                    parameter.strip(),
+                )
+
+                if parameter_match:
+                    parameter_variables.add(
+                        parameter_match.group(1)
+                    )
 
     # ---------------------------------------------------------
     # Line-based checks
@@ -58,6 +90,9 @@ def detect_bugs(code: str) -> list[dict]:
         #
         # Example:
         # return a[a.size()];
+        #
+        # This is genuinely suspicious because the final valid
+        # index is size() - 1.
         # -----------------------------------------------------
         if re.search(
             r"\[\s*\w+\.size\(\)\s*\]",
@@ -69,9 +104,9 @@ def detect_bugs(code: str) -> list[dict]:
                     "severity": "high",
                     "line": line_number,
                     "message": (
-                        "Possible out-of-bounds access: size() returns the "
-                        "number of elements, while the last valid index is "
-                        "size() - 1."
+                        "Possible out-of-bounds access: size() returns "
+                        "the number of elements, while the last valid "
+                        "index is size() - 1."
                     ),
                     "evidence": stripped,
                 }
@@ -82,6 +117,9 @@ def detect_bugs(code: str) -> list[dict]:
         #
         # Example:
         # int right = a.size();
+        #
+        # Only report this when the variable is actually named
+        # right/r and therefore resembles a binary-search boundary.
         # -----------------------------------------------------
         if re.search(
             r"\b(right|r)\s*=\s*\w+\.size\(\)\s*;",
@@ -93,9 +131,10 @@ def detect_bugs(code: str) -> list[dict]:
                     "severity": "medium",
                     "line": line_number,
                     "message": (
-                        "Possible binary-search boundary issue: if the search "
-                        "uses an inclusive right boundary, size() is one "
-                        "position beyond the final valid index."
+                        "Possible binary-search boundary issue: if the "
+                        "search uses an inclusive right boundary, "
+                        "size() is one position beyond the final "
+                        "valid index."
                     ),
                     "evidence": stripped,
                 }
@@ -105,10 +144,12 @@ def detect_bugs(code: str) -> list[dict]:
         # 3. Possible null-pointer dereference
         #
         # Example:
-        # if (ptr == nullptr) ...
-        # ptr->value;
+        # if (ptr == nullptr) {
+        #     return ptr->value;
+        # }
         #
-        # We keep the original simple heuristic here.
+        # We only flag a line when it contains both nullptr and
+        # a pointer dereference.
         # -----------------------------------------------------
         if "nullptr" in stripped and "->" in stripped:
             findings.append(
@@ -116,7 +157,9 @@ def detect_bugs(code: str) -> list[dict]:
                     "type": "possible_null_dereference",
                     "severity": "high",
                     "line": line_number,
-                    "message": "Possible null-pointer dereference detected.",
+                    "message": (
+                        "Possible null-pointer dereference detected."
+                    ),
                     "evidence": stripped,
                 }
             )
@@ -137,7 +180,9 @@ def detect_bugs(code: str) -> list[dict]:
                     "type": "division_by_zero",
                     "severity": "high",
                     "line": line_number,
-                    "message": "Division or modulo by zero detected.",
+                    "message": (
+                        "Division or modulo by zero detected."
+                    ),
                     "evidence": stripped,
                 }
             )
@@ -169,6 +214,33 @@ def detect_bugs(code: str) -> list[dict]:
                 break
 
         # -----------------------------------------------------
+        # 5b. Division/modulo by a function parameter
+        #
+        # Example:
+        # int average(int sum, int count) {
+        #     return sum / count;
+        # }
+        # -----------------------------------------------------
+        for variable in parameter_variables:
+            if re.search(
+                rf"(?:/|%)\s*{re.escape(variable)}\b",
+                stripped,
+            ):
+                findings.append(
+                    {
+                        "type": "possible_division_by_zero",
+                        "severity": "medium",
+                        "line": line_number,
+                        "message": (
+                            f"Possible division or modulo by zero: "
+                            f"function parameter '{variable}' may be zero."
+                        ),
+                        "evidence": stripped,
+                    }
+                )
+                break
+
+        # -----------------------------------------------------
         # 6. Suspicious assignment inside if condition
         #
         # Example:
@@ -190,8 +262,8 @@ def detect_bugs(code: str) -> list[dict]:
                     "line": line_number,
                     "message": (
                         "Possible accidental assignment inside an if "
-                        "condition. Use == for comparison if an assignment "
-                        "was not intended."
+                        "condition. Use == for comparison if an "
+                        "assignment was not intended."
                     ),
                     "evidence": stripped,
                 }
@@ -213,8 +285,8 @@ def detect_bugs(code: str) -> list[dict]:
                     "severity": "medium",
                     "line": line_number,
                     "message": (
-                        "Possible off-by-one error: vector/array indices "
-                        "normally range from 0 to size() - 1."
+                        "Possible off-by-one error: vector/array "
+                        "indices normally range from 0 to size() - 1."
                     ),
                     "evidence": stripped,
                 }
@@ -231,7 +303,7 @@ def detect_bugs(code: str) -> list[dict]:
         #     cin >> arr[i];
         # }
         #
-        # This is the important rule missing from the old detector.
+        # This checks the loop body for arr[i].
         # -----------------------------------------------------
         loop_match = re.search(
             r"\bfor\s*\(\s*int\s+(\w+)\s*=\s*0\s*;"
@@ -241,12 +313,10 @@ def detect_bugs(code: str) -> list[dict]:
 
         if loop_match:
             index_variable = loop_match.group(1)
-            condition_variable = loop_match.group(2)
-            upper_bound = loop_match.group(3).strip()
 
-            # Look ahead into the next few lines for array[index].
+            # Look ahead into the next few lines.
             block = "\n".join(
-                lines[line_number - 1 : line_number + 10]
+                lines[line_number - 1: line_number + 10]
             )
 
             for array_name, array_size in static_arrays.items():
@@ -263,11 +333,11 @@ def detect_bugs(code: str) -> list[dict]:
                             "severity": "high",
                             "line": line_number,
                             "message": (
-                                f"Possible out-of-bounds access: loop uses "
-                                f"'<=' while accessing fixed-size array "
-                                f"'{array_name}' with size {array_size}. "
-                                f"Valid indices are 0 through "
-                                f"{array_size - 1}."
+                                f"Possible out-of-bounds access: loop "
+                                f"uses '<=' while accessing fixed-size "
+                                f"array '{array_name}' with size "
+                                f"{array_size}. Valid indices are 0 "
+                                f"through {array_size - 1}."
                             ),
                             "evidence": stripped,
                         }
@@ -278,11 +348,24 @@ def detect_bugs(code: str) -> list[dict]:
         # 9. Direct access to a fixed-size array using a
         #    suspicious constant index
         #
-        # Example:
-        # int arr[5];
-        # cout << arr[5];
+        # IMPORTANT:
+        # Do NOT inspect the declaration itself.
+        #
+        # int arr[5];        <-- declaration, NOT an access
+        #
+        # cout << arr[5];    <-- actual invalid access
         # -----------------------------------------------------
         for array_name, array_size in static_arrays.items():
+
+            # Skip the declaration line itself.
+            declaration_pattern = re.compile(
+                rf"\b(?:int|long|long long|float|double|char|bool|size_t)"
+                rf"\s+{re.escape(array_name)}\s*\[\s*\d+\s*\]"
+            )
+
+            if declaration_pattern.search(stripped):
+                continue
+
             constant_access = re.search(
                 rf"\b{re.escape(array_name)}\s*\[\s*(\d+)\s*\]",
                 stripped,
@@ -312,25 +395,51 @@ def detect_bugs(code: str) -> list[dict]:
     # Block-based checks
     # ---------------------------------------------------------
     for index, line in enumerate(lines):
-        if re.search(r"\bwhile\s*\(", line):
-            block = "\n".join(lines[index : index + 10])
+        stripped = line.strip()
+
+        if re.search(r"\bwhile\s*\(", stripped):
+            block = "\n".join(lines[index:index + 10])
 
             condition_match = re.search(
                 r"while\s*\((.*?)\)",
-                line,
+                stripped,
             )
 
             if condition_match:
                 condition = condition_match.group(1)
 
+                # Extract identifiers from the condition.
                 variables = re.findall(
                     r"\b[a-zA-Z_]\w*\b",
                     condition,
                 )
 
+                # Remove common C++ keywords/literals that are not
+                # variables.
+                ignored = {
+                    "true",
+                    "false",
+                    "nullptr",
+                    "NULL",
+                }
+
+                variables = [
+                    variable
+                    for variable in variables
+                    if variable not in ignored
+                ]
+
                 updated = False
 
                 for variable in variables:
+                    # Detect:
+                    # i++
+                    # i--
+                    # i += ...
+                    # i -= ...
+                    # i = ...
+                    #
+                    # Also avoid treating ==, <=, >=, != as assignment.
                     if re.search(
                         rf"\b{re.escape(variable)}\s*"
                         r"(\+\+|--|\+=|-=|(?<![=!<>])=(?!=))",
@@ -346,10 +455,10 @@ def detect_bugs(code: str) -> list[dict]:
                             "severity": "medium",
                             "line": index + 1,
                             "message": (
-                                "This loop may never update a variable used "
-                                "in its condition."
+                                "This loop may never update a variable "
+                                "used in its condition."
                             ),
-                            "evidence": line.strip(),
+                            "evidence": stripped,
                         }
                     )
 

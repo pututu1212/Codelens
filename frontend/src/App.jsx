@@ -24,14 +24,23 @@ int binarySearch(vector<int>& a, int target) {
     return -1;
 }`;
 
+// Local Docker backend.
+// The browser must access the backend through the host-mapped port.
 const LOCAL_BACKEND_URL = "http://127.0.0.1:8000";
 
+// Deployed backend for the live website.
 const DEPLOYED_BACKEND_URL =
     "https://codelens-api-1s4q.onrender.com";
 
+// Use an explicitly supplied backend URL if one exists.
+// Otherwise use the local backend while developing and the
+// deployed backend for the production website.
 const BACKEND_URL =
     import.meta.env.VITE_BACKEND_URL ||
-    (import.meta.env.DEV ? LOCAL_BACKEND_URL : DEPLOYED_BACKEND_URL);
+    (window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1"
+        ? LOCAL_BACKEND_URL
+        : DEPLOYED_BACKEND_URL);
 
 function App() {
     const [code, setCode] = useState(starterCode);
@@ -111,20 +120,26 @@ function App() {
 
             setAnalysis({
                 issue_count: data.issue_count ?? 0,
-                issues: Array.isArray(data.issues) ? data.issues : [],
+                issues: Array.isArray(data.issues)
+                    ? data.issues
+                    : [],
                 complexity: data.complexity ?? {
                     time: "Unknown",
                     space: "Unknown",
-                    explanation: "Complexity could not be determined.",
+                    explanation:
+                        "Complexity could not be determined.",
                 },
-                counterexamples: Array.isArray(data.counterexamples)
+                counterexamples: Array.isArray(
+                    data.counterexamples
+                )
                     ? data.counterexamples
                     : [],
             });
         } catch (error) {
             showError(
                 "Analysis failed",
-                error.message || "Could not connect to the CodeLens backend."
+                error.message ||
+                    "Could not connect to the CodeLens backend."
             );
         } finally {
             setLoading(false);
@@ -146,13 +161,17 @@ function App() {
             <header className="topbar">
                 <div>
                     <h1>CodeLens</h1>
-                    <p>Understand your C++ code before it breaks.</p>
+                    <p>
+                        Understand your C++ code before it breaks.
+                    </p>
                 </div>
 
                 <div className="status">
                     <span
                         className={`status-dot ${
-                            backendOnline ? "online" : "offline"
+                            backendOnline
+                                ? "online"
+                                : "offline"
                         }`}
                     ></span>
 
@@ -167,7 +186,9 @@ function App() {
                     <div className="panel-header">
                         <div>
                             <h2>C++ Code</h2>
-                            <span>Paste or write your solution</span>
+                            <span>
+                                Paste or write your solution
+                            </span>
                         </div>
 
                         <div className="editor-actions">
@@ -190,7 +211,10 @@ function App() {
                             <button
                                 className="analyze-button"
                                 onClick={analyzeCode}
-                                disabled={loading || !backendOnline}
+                                disabled={
+                                    loading ||
+                                    !backendOnline
+                                }
                             >
                                 {loading
                                     ? "Analyzing..."
@@ -205,7 +229,9 @@ function App() {
                             defaultLanguage="cpp"
                             theme="vs-dark"
                             value={code}
-                            onChange={(value) => setCode(value || "")}
+                            onChange={(value) =>
+                                setCode(value || "")
+                            }
                             options={{
                                 minimap: {
                                     enabled: false,
@@ -225,28 +251,39 @@ function App() {
                     <div className="panel-header">
                         <div>
                             <h2>Analysis</h2>
-                            <span>What CodeLens sees</span>
+                            <span>
+                                What CodeLens sees
+                            </span>
                         </div>
                     </div>
 
                     {!analysis && !loading && (
                         <div className="empty-state">
-                            <div className="empty-icon">⌕</div>
+                            <div className="empty-icon">
+                                ⌕
+                            </div>
 
-                            <h3>Ready to inspect your code</h3>
+                            <h3>
+                                Ready to inspect your code
+                            </h3>
 
                             <p>
-                                Run the analyzer to find bugs, estimate
-                                complexity and generate counterexamples.
+                                Run the analyzer to find bugs,
+                                estimate complexity and generate
+                                counterexamples.
                             </p>
                         </div>
                     )}
 
                     {loading && (
                         <div className="empty-state">
-                            <div className="empty-icon">◷</div>
+                            <div className="empty-icon">
+                                ◷
+                            </div>
 
-                            <h3>Analyzing your code</h3>
+                            <h3>
+                                Analyzing your code
+                            </h3>
 
                             <p>
                                 Checking for common C++ issues.
@@ -256,8 +293,13 @@ function App() {
 
                     {analysis?.error && (
                         <div className="error-card">
-                            <h3>{analysis.errorTitle}</h3>
-                            <p>{analysis.errorMessage}</p>
+                            <h3>
+                                {analysis.errorTitle}
+                            </h3>
+
+                            <p>
+                                {analysis.errorMessage}
+                            </p>
                         </div>
                     )}
 
@@ -265,6 +307,7 @@ function App() {
                         <div className="results">
                             <div className="summary-card">
                                 <span>Issues Found</span>
+
                                 <strong>
                                     {analysis.issue_count}
                                 </strong>
@@ -276,21 +319,34 @@ function App() {
                                 <div className="complexity-card">
                                     <div>
                                         <span>Time</span>
+
                                         <strong>
-                                            {analysis.complexity.time}
+                                            {
+                                                analysis
+                                                    .complexity
+                                                    .time
+                                            }
                                         </strong>
                                     </div>
 
                                     <div>
                                         <span>Space</span>
+
                                         <strong>
-                                            {analysis.complexity.space}
+                                            {
+                                                analysis
+                                                    .complexity
+                                                    .space
+                                            }
                                         </strong>
                                     </div>
                                 </div>
 
                                 <p>
-                                    {analysis.complexity.explanation}
+                                    {
+                                        analysis.complexity
+                                            .explanation
+                                    }
                                 </p>
                             </div>
 
@@ -299,7 +355,8 @@ function App() {
 
                                 {analysis.issues.length === 0 ? (
                                     <div className="success-card">
-                                        No obvious issues detected.
+                                        No obvious issues
+                                        detected.
                                     </div>
                                 ) : (
                                     analysis.issues.map(
@@ -310,23 +367,35 @@ function App() {
                                             >
                                                 <div className="issue-top">
                                                     <strong>
-                                                        {issue.type}
+                                                        {
+                                                            issue.type
+                                                        }
                                                     </strong>
 
                                                     <span
                                                         className={`severity ${issue.severity}`}
                                                     >
-                                                        {issue.severity}
+                                                        {
+                                                            issue.severity
+                                                        }
                                                     </span>
                                                 </div>
 
                                                 <p>
-                                                    {issue.message}
+                                                    {
+                                                        issue.message
+                                                    }
                                                 </p>
 
                                                 <code>
-                                                    Line {issue.line}:{" "}
-                                                    {issue.evidence}
+                                                    Line{" "}
+                                                    {
+                                                        issue.line
+                                                    }
+                                                    :{" "}
+                                                    {
+                                                        issue.evidence
+                                                    }
                                                 </code>
                                             </div>
                                         )
@@ -337,39 +406,62 @@ function App() {
                             <div className="result-section">
                                 <h3>Counterexamples</h3>
 
-                                {analysis.counterexamples.length === 0 ? (
+                                {analysis.counterexamples
+                                    .length === 0 ? (
                                     <p>
-                                        No counterexamples were generated.
+                                        No counterexamples were
+                                        generated.
                                     </p>
                                 ) : (
                                     analysis.counterexamples.map(
-                                        (example, index) => (
+                                        (
+                                            example,
+                                            index
+                                        ) => (
                                             <div
                                                 className="counterexample-card"
                                                 key={`${example.issue}-${index}`}
                                             >
                                                 <strong>
-                                                    {example.issue}
+                                                    {
+                                                        example.issue
+                                                    }
                                                 </strong>
 
                                                 <p>
-                                                    <b>Input:</b>{" "}
-                                                    {example.input}
+                                                    <b>
+                                                        Input:
+                                                    </b>{" "}
+                                                    {
+                                                        example.input
+                                                    }
                                                 </p>
 
                                                 <p>
-                                                    <b>Target:</b>{" "}
-                                                    {example.target}
+                                                    <b>
+                                                        Target:
+                                                    </b>{" "}
+                                                    {
+                                                        example.target
+                                                    }
                                                 </p>
 
                                                 <p>
-                                                    <b>Expected:</b>{" "}
-                                                    {example.expected}
+                                                    <b>
+                                                        Expected:
+                                                    </b>{" "}
+                                                    {
+                                                        example.expected
+                                                    }
                                                 </p>
 
                                                 <p>
-                                                    <b>Risk:</b>{" "}
-                                                    {example.risk}
+                                                    <b>
+                                                        Risk:
+                                                    </b>{" "}
+                                                    {
+                                                        example.risk
+                                                    }
                                                 </p>
                                             </div>
                                         )

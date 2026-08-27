@@ -3,14 +3,15 @@ import re
 
 def estimate_complexity(code: str) -> dict:
     """
-    Estimate time and space complexity using lightweight heuristics.
+    Estimate time and auxiliary space complexity using lightweight heuristics.
 
-    This is intentionally not a full C++ parser. It detects common
-    patterns such as:
+    This is intentionally not a full C++ parser. It detects common patterns such as:
     - single loops
     - nested loops
     - binary search
     - recursion
+    - dynamic memory allocation
+    - locally-created dynamic containers
     """
 
     loop_count = count_loops(code)
@@ -30,7 +31,7 @@ def estimate_complexity(code: str) -> dict:
         )
 
     elif nested_loops:
-        time_complexity = "O(n²)"
+        time_complexity = "O(n^2)"
         explanation = (
             "Nested loops were detected. If both loops depend on "
             "the input size, the time complexity is approximately quadratic."
@@ -70,26 +71,123 @@ def estimate_complexity(code: str) -> dict:
     # ---------------------------------------------------------
 
     if recursion:
+        # Recursive calls consume call-stack space.
+        # The current heuristic cannot determine the exact recurrence,
+        # so it conservatively reports the common possibilities.
         space_complexity = "O(n) or O(log n)"
-    else:
-        # Detect dynamically-sized containers.
-        dynamic_memory = bool(
-            re.search(
-                r"\b(vector|list|deque|set|map|unordered_map|unordered_set)\s*<",
-                code,
-            )
-        )
 
-        if dynamic_memory:
-            space_complexity = "O(n)"
-        else:
-            space_complexity = "O(1)"
+    elif has_dynamic_allocation(code):
+        # Examples:
+        #   new int[n]
+        #   new Node[n]
+        #   new int[n * 2]
+        #
+        # These allocate input-dependent auxiliary memory.
+        space_complexity = "O(n)"
+
+    elif has_local_dynamic_container(code):
+        # Examples:
+        #   vector<int> temp(n);
+        #   vector<int> result;
+        #   result.push_back(x);
+        #
+        # A locally-created container that stores input-dependent data
+        # requires O(n) auxiliary space.
+        space_complexity = "O(n)"
+
+    else:
+        # References/parameters such as vector<int>& a do not create
+        # another copy of the input, and scalar locals use constant space.
+        space_complexity = "O(1)"
 
     return {
         "time": time_complexity,
         "space": space_complexity,
         "explanation": explanation,
     }
+
+
+# =============================================================
+# Space helpers
+# =============================================================
+
+def has_dynamic_allocation(code: str) -> bool:
+    """
+    Detect explicit C++ dynamic array allocation such as:
+
+        new int[n]
+        new Node[n]
+        new double[n * 2]
+
+    Also detects scalar dynamic allocation such as:
+
+        new int
+        new Node
+
+    Scalar allocation is technically O(1), so only array allocation
+    is considered O(n) here.
+    """
+
+    return bool(
+        re.search(
+            r"\bnew\s+[A-Za-z_]\w*(?:\s*<[^;{}]+>)?\s*\[[^\]]+\]",
+            code,
+        )
+    )
+
+
+def has_local_dynamic_container(code: str) -> bool:
+    """
+    Detect locally-created STL containers that can grow with the input.
+
+    Examples considered O(n):
+
+        vector<int> temp(n);
+        vector<int> result(n);
+        vector<int> result;
+        result.push_back(x);
+
+    Parameter references such as:
+
+        vector<int>& a
+
+    are NOT counted as auxiliary space.
+    """
+
+    container_types = (
+        r"(?:vector|list|deque|set|map|unordered_map|unordered_set)"
+    )
+
+    # A local container constructed with an input-dependent size.
+    sized_container = bool(
+        re.search(
+            container_types
+            + r"\s*<[^;{}]+>\s+[A-Za-z_]\w*\s*\([^;{}]*\)\s*;",
+            code,
+        )
+    )
+
+    if sized_container:
+        return True
+
+    # A local container declaration by value.
+    # We then check whether it is subsequently used with operations
+    # that can grow its storage.
+    declarations = re.findall(
+        container_types
+        + r"\s*<[^;{}]+>\s+([A-Za-z_]\w*)\s*(?:=\s*[^;{}]+)?\s*;",
+        code,
+    )
+
+    for variable in declarations:
+        if re.search(
+            rf"\b{re.escape(variable)}\s*\.\s*"
+            r"(?:push_back|emplace_back|insert|emplace)\s*\(",
+            code,
+        ):
+            return True
+
+    return False
 
 
 # =============================================================
@@ -174,7 +272,7 @@ def detect_binary_search(code: str) -> bool:
 
     has_mid = bool(
         re.search(
-            r"\bmid\s*=\s*[^;]*\/\s*2\s*;",
+            r"\bmid\s*=\s*[^;]*/\s*2\s*;",
             code,
         )
     )
@@ -188,8 +286,6 @@ def detect_binary_search(code: str) -> bool:
     #
     # left = mid + 1;
     # right = mid - 1;
-    # left = mid + 1
-    # right = mid - 1
 
     narrows_range = bool(
         re.search(
@@ -222,6 +318,7 @@ def detect_recursion(code: str) -> bool:
         void solve(...)
         double calculate(...)
         string process(...)
+        size_t count(...)
     """
 
     function_pattern = re.compile(
